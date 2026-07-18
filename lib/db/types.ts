@@ -100,5 +100,5 @@ export interface TransactionFilters {
   page?: number; limit?: number
 }
 export interface ProductFilters {
-  category_id?: string; is_available?: boolean; search?: string
+  store_id?: string; category_id?: string; is_available?: boolean; search?: string;
 }

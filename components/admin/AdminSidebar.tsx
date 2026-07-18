@@ -16,7 +16,7 @@ export function AdminSidebar() {
   const pathname = usePathname()
 
   return (
-    <aside className="flex w-64 flex-col border-r bg-background">
+    <aside className="hidden md:flex w-64 flex-col border-r bg-background">
       <div className="flex h-16 items-center gap-2 border-b px-6">
         <Store className="h-6 w-6 text-primary" />
         <span className="text-lg font-bold">POS Admin</span>
