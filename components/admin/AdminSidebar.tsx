@@ -5,11 +5,11 @@ import { usePathname } from 'next/navigation'
 import { LayoutDashboard, Package, Tags, ReceiptText, Users, LogOut, Store } from 'lucide-react'
 
 const navItems = [
-  { name: 'Dashboard', href: '/admin/dashboard', icon: LayoutDashboard },
-  { name: 'Produk', href: '/admin/produk', icon: Package },
-  { name: 'Kategori', href: '/admin/kategori', icon: Tags },
-  { name: 'Transaksi', href: '/admin/transaksi', icon: ReceiptText },
-  { name: 'Karyawan', href: '/admin/karyawan', icon: Users },
+  { name: 'Dashboard', href: '/dashboard', icon: LayoutDashboard },
+  { name: 'Produk', href: '/produk', icon: Package },
+  { name: 'Kategori', href: '/kategori', icon: Tags },
+  { name: 'Transaksi', href: '/transaksi', icon: ReceiptText },
+  { name: 'Karyawan', href: '/karyawan', icon: Users },
 ]
 
 export function AdminSidebar() {

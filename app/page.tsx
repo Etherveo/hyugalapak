@@ -5,7 +5,7 @@ export default async function RootPage() {
   const session = await auth()
   const role = session?.user?.role
 
-  if (role === 'super_admin') redirect('/admin/dashboard')
+  if (role === 'super_admin') redirect('/dashboard')
   if (role === 'kasir') redirect('/pos')
   if (role === 'dapur') redirect('/dapur')
 
