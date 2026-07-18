@@ -22,7 +22,7 @@ export default function AdminLoginPage() {
       {
         loadingMessage: 'Ntar ...',
         successMessage: 'Login berhasil!',
-        onSuccess: () => router.push('/admin/dashboard')
+        onSuccess: () => router.push('/dashboard')
       }
     )
   }
