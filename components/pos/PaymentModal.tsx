@@ -146,6 +146,24 @@ export function PaymentModal({ isOpen, onClose }: PaymentModalProps) {
           {/* Input Nominal (Khusus Tunai) */}
           {selectedMethod && (
             <div className="space-y-3 animate-in slide-in-from-bottom-2 duration-300">
+
+              {selectedMethod?.type === 'qris' && selectedMethod.image_url && (
+                <div className="mt-4 flex justify-center">
+                  <img 
+                    src={selectedMethod.image_url} 
+                    alt="Scan QRIS" 
+                    className="h-48 w-48 rounded-lg border object-cover shadow-sm" 
+                  />
+                </div>
+              )}
+
+              {selectedMethod?.type === 'bank' && selectedMethod.provider_details && (
+                <div className="mt-4 rounded-lg bg-blue-50 p-4 text-blue-800 text-center text-sm font-medium">
+                  Silakan transfer ke:<br/>
+                  <span className="text-lg font-bold">{selectedMethod.provider_details}</span>
+                </div>
+              )}
+
               <label className="text-sm font-semibold">
                 Uang Diterima {isCash && <span className="text-muted-foreground font-normal">(Input Manual)</span>}
               </label>

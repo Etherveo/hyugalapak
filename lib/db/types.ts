@@ -1,5 +1,5 @@
 export type UserRole        = 'super_admin' | 'kasir' | 'dapur'
-export type PaymentType     = 'cash' | 'qris' | 'transfer' | 'ewallet'
+export type PaymentType     = 'cash' | 'qris' | 'bank' | 'transfer' | 'ewallet'
 export type TransactionStatus = 'paid' | 'voided'
 export type KitchenStatus   = 'pending' | 'in_progress' | 'done'
 export type DiscountType    = 'percentage' | 'fixed' | 'bundle'
@@ -16,6 +16,7 @@ export interface Store {
 export interface PaymentMethod {
   id: string; store_id: string; name: string
   type: PaymentType; is_active: boolean
+  image_url?: string | null; provider_details?: string | null;  // <-- Tambahan baru
 }
 export interface Category {
   id: string; store_id: string; name: string; order_index: number
