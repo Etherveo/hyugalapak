@@ -1,4 +1,3 @@
-@AGENTS.md
 # Blueprint: Web Kasir (POS System)
 
 **Stack:** Next.js 14 (App Router) · TypeScript Strict · Supabase (DB only) · NextAuth.js v5 · shadcn/ui · Tailwind CSS · Vercel  
@@ -589,7 +588,7 @@ export interface TransactionFilters {
   page?: number; limit?: number
 }
 export interface ProductFilters {
-  category_id?: string; is_available?: boolean; search?: string
+  store_id?: string; category_id?: string; is_available?: boolean; search?: string;
 }
 ```
 
@@ -661,18 +660,24 @@ export interface DatabaseAdapter {
 ```typescript
 import { createClient } from '@supabase/supabase-js'
 import type { DatabaseAdapter } from '../interface'
-import type { /* semua types */ } from '../types'
+import type {
+  Product, ProductWithVariants, ProductFilters, CreateProductInput,
+  Category, Transaction, TransactionFilters, CreateTransactionInput,
+  CreateTransactionResult, KitchenOrder, KitchenStatus, Store,
+  PaymentMethod, User, CreateUserInput, DailyReport,
+  ProductSalesReport, RevenueByMethod
+} from '../types'
 import bcrypt from 'bcryptjs'
 
 // Service role client — SERVER ONLY
-const supabase = createClient(
-  process.env.SUPABASE_URL!,
+export const supabase = createClient(
+  process.env.NEXT_PUBLIC_SUPABASE_URL!,
   process.env.SUPABASE_SERVICE_ROLE_KEY!
 )
 
 export class SupabaseAdapter implements DatabaseAdapter {
 
-  // ── PRODUCTS ──
+  // ── PRODUCTS ──────────────────────────────────────────────
   async getProducts(filters?: ProductFilters): Promise<Product[]> {
     let q = supabase.from('products').select('*')
     if (filters?.category_id)              q = q.eq('category_id', filters.category_id)
@@ -681,6 +686,12 @@ export class SupabaseAdapter implements DatabaseAdapter {
     const { data, error } = await q.order('created_at', { ascending: false })
     if (error) throw new Error(error.message)
     return data as Product[]
+  }
+
+  async getProductById(id: string): Promise<Product | null> {
+    const { data, error } = await supabase.from('products').select('*').eq('id', id).single()
+    if (error) return null
+    return data as Product
   }
 
   async getProductWithVariants(id: string): Promise<ProductWithVariants | null> {
@@ -712,7 +723,34 @@ export class SupabaseAdapter implements DatabaseAdapter {
     if (error) throw new Error(error.message)
   }
 
-  // ── TRANSACTIONS ──
+  // ── CATEGORIES ────────────────────────────────────────────
+  async getCategories(store_id: string): Promise<Category[]> {
+    const { data, error } = await supabase
+      .from('categories').select('*').eq('store_id', store_id).order('order_index', { ascending: true })
+    if (error) throw new Error(error.message)
+    return data as Category[]
+  }
+
+  async createCategory(store_id: string, name: string, order_index: number = 0): Promise<Category> {
+    const { data, error } = await supabase
+      .from('categories').insert({ store_id, name, order_index }).select().single()
+    if (error) throw new Error(error.message)
+    return data as Category
+  }
+
+  async updateCategory(id: string, data: { name?: string; order_index?: number }): Promise<Category> {
+    const { data: result, error } = await supabase
+      .from('categories').update(data).eq('id', id).select().single()
+    if (error) throw new Error(error.message)
+    return result as Category
+  }
+
+  async deleteCategory(id: string): Promise<void> {
+    const { error } = await supabase.from('categories').delete().eq('id', id)
+    if (error) throw new Error(error.message)
+  }
+
+  // ── TRANSACTIONS ──────────────────────────────────────────
   async getTransactions(filters?: TransactionFilters) {
     const page  = filters?.page  ?? 1
     const limit = filters?.limit ?? 20
@@ -722,6 +760,7 @@ export class SupabaseAdapter implements DatabaseAdapter {
     let q = supabase
       .from('transactions')
       .select(`*, items:transaction_items(*), cashier:users(id,name), payment_method:payment_methods(id,name,type)`, { count: 'exact' })
+    
     if (filters?.from_date)         q = q.gte('created_at', filters.from_date)
     if (filters?.to_date)           q = q.lte('created_at', filters.to_date)
     if (filters?.payment_method_id) q = q.eq('payment_method_id', filters.payment_method_id)
@@ -730,8 +769,18 @@ export class SupabaseAdapter implements DatabaseAdapter {
     const { data, count, error } = await q
       .order('created_at', { ascending: false })
       .range(from, to)
+    
     if (error) throw new Error(error.message)
     return { data: data as Transaction[], count: count ?? 0 }
+  }
+
+  async getTransactionById(id: string): Promise<Transaction | null> {
+    const { data, error } = await supabase
+      .from('transactions')
+      .select(`*, items:transaction_items(*), cashier:users(id,name), payment_method:payment_methods(id,name,type)`)
+      .eq('id', id).single()
+    if (error) return null
+    return data as Transaction
   }
 
   async createTransaction(data: CreateTransactionInput): Promise<CreateTransactionResult> {
@@ -757,7 +806,93 @@ export class SupabaseAdapter implements DatabaseAdapter {
     return data as Transaction
   }
 
-  // ── AUTH ──
+  // ── KITCHEN ───────────────────────────────────────────────
+  async getKitchenOrders(status?: KitchenStatus[]): Promise<KitchenOrder[]> {
+    let q = supabase.from('kitchen_orders').select(`*, transaction:transactions(id, created_at, items:transaction_items(*))`)
+    if (status && status.length > 0) q = q.in('status', status)
+    
+    const { data, error } = await q.order('created_at', { ascending: true })
+    if (error) throw new Error(error.message)
+    return data as KitchenOrder[]
+  }
+
+  async updateKitchenStatus(id: string, status: KitchenStatus): Promise<KitchenOrder> {
+    const { data, error } = await supabase
+      .from('kitchen_orders').update({ status }).eq('id', id).select().single()
+    if (error) throw new Error(error.message)
+    return data as KitchenOrder
+  }
+
+  // ── STORE ─────────────────────────────────────────────────
+  async getStore(id: string): Promise<Store | null> {
+    const { data, error } = await supabase.from('stores').select('*').eq('id', id).single()
+    if (error) return null
+    return data as Store
+  }
+
+  async updateStore(id: string, data: Partial<Store>): Promise<Store> {
+    const { data: result, error } = await supabase
+      .from('stores').update(data).eq('id', id).select().single()
+    if (error) throw new Error(error.message)
+    return result as Store
+  }
+
+  // ── PAYMENT METHODS ───────────────────────────────────────
+  async getPaymentMethods(store_id: string): Promise<PaymentMethod[]> {
+    const { data, error } = await supabase
+      .from('payment_methods').select('*').eq('store_id', store_id)
+    if (error) throw new Error(error.message)
+    return data as PaymentMethod[]
+  }
+
+  async togglePaymentMethod(id: string, is_active: boolean): Promise<PaymentMethod> {
+    const { data, error } = await supabase
+      .from('payment_methods').update({ is_active }).eq('id', id).select().single()
+    if (error) throw new Error(error.message)
+    return data as PaymentMethod
+  }
+
+  // ── USERS ─────────────────────────────────────────────────
+  async getUsers(store_id: string): Promise<User[]> {
+    // Di aplikasi ini, karena single warung, kita bisa langsung get semua user aktif/nonaktif
+    const { data, error } = await supabase
+      .from('users').select('*').order('created_at', { ascending: false })
+    if (error) throw new Error(error.message)
+    return data as User[]
+  }
+
+  async createUser(data: CreateUserInput): Promise<User> {
+    const insertData: any = { name: data.name, role: data.role }
+    
+    if (data.email) insertData.email = data.email
+    if (data.password) insertData.password_hash = await bcrypt.hash(data.password, 10)
+    if (data.pin) insertData.pin_hash = await bcrypt.hash(data.pin, 10)
+
+    const { data: result, error } = await supabase.from('users').insert(insertData).select().single()
+    if (error) throw new Error(error.message)
+    return result as User
+  }
+
+  async updateUser(id: string, data: Partial<CreateUserInput>): Promise<User> {
+    const updateData: any = { ...data }
+    // Hapus field raw sebelum di update ke Supabase
+    delete updateData.password
+    delete updateData.pin
+    delete updateData.store_id
+
+    if (data.password) updateData.password_hash = await bcrypt.hash(data.password, 10)
+    if (data.pin) updateData.pin_hash = await bcrypt.hash(data.pin, 10)
+
+    const { data: result, error } = await supabase.from('users').update(updateData).eq('id', id).select().single()
+    if (error) throw new Error(error.message)
+    return result as User
+  }
+
+  async deleteUser(id: string): Promise<void> {
+    const { error } = await supabase.from('users').delete().eq('id', id)
+    if (error) throw new Error(error.message)
+  }
+
   async getUserByEmail(email: string) {
     const { data } = await supabase
       .from('users').select('*, password_hash').eq('email', email).single()
@@ -765,18 +900,137 @@ export class SupabaseAdapter implements DatabaseAdapter {
   }
 
   async verifyPin(pin: string): Promise<User | null> {
-    // Ambil semua kasir aktif, compare bcrypt satu per satu
-    // (PIN biasanya hanya ada puluhan user, aman)
     const { data } = await supabase
       .from('users').select('*, pin_hash').in('role', ['kasir', 'dapur']).eq('is_active', true)
     if (!data) return null
+    
     for (const u of data) {
       if (u.pin_hash && await bcrypt.compare(pin, u.pin_hash)) return u as User
     }
     return null
   }
 
-  // ... implementasi sisa method mengikuti pola yang sama
+  // ── REPORTS ───────────────────────────────────────────────
+  async getDailyReport(store_id: string, date: string): Promise<DailyReport> {
+    const nextDay = new Date(date)
+    nextDay.setDate(nextDay.getDate() + 1)
+    const nextDayStr = nextDay.toISOString().split('T')[0]
+
+    const { data, error } = await supabase.from('transactions')
+      .select(`grand_total, payment_method:payment_methods(id, name, type)`)
+      .eq('store_id', store_id)
+      .eq('status', 'paid')
+      .gte('created_at', date)
+      .lt('created_at', nextDayStr)
+
+    if (error) throw new Error(error.message)
+
+    let total_transactions = 0
+    let total_revenue = 0
+    const methodMap = new Map<string, RevenueByMethod>()
+
+    data.forEach((tx: any) => {
+      total_transactions++
+      total_revenue += tx.grand_total
+
+      const methodId = tx.payment_method?.id
+      if (methodId) {
+        const existing = methodMap.get(methodId)
+        if (existing) {
+          existing.total += tx.grand_total
+          existing.count += 1
+        } else {
+          methodMap.set(methodId, {
+            method: tx.payment_method.name,
+            type: tx.payment_method.type,
+            total: tx.grand_total,
+            count: 1
+          })
+        }
+      }
+    })
+
+    return {
+      date,
+      total_transactions,
+      total_revenue,
+      by_payment: Array.from(methodMap.values()).map(item => ({
+        method: item.method,
+        type: item.type,
+        amount: item.total, // <-- Kita ubah 'total' jadi 'amount' di sini
+        count: item.count
+      }))
+    }
+  }
+
+  async getProductSalesReport(store_id: string, from: string, to: string): Promise<ProductSalesReport[]> {
+    const { data, error } = await supabase.from('transactions')
+      .select(`items:transaction_items(product_id, qty, subtotal, product_snapshot)`)
+      .eq('store_id', store_id)
+      .eq('status', 'paid')
+      .gte('created_at', from)
+      .lte('created_at', to)
+
+    if (error) throw new Error(error.message)
+
+    const productMap = new Map<string, ProductSalesReport>()
+
+    data.forEach((tx: any) => {
+      tx.items.forEach((item: any) => {
+        const pId = item.product_id || 'unknown'
+        const pName = item.product_snapshot?.name || 'Unknown Product'
+        
+        const existing = productMap.get(pId)
+        if (existing) {
+          existing.total_qty += item.qty
+          existing.total_revenue += item.subtotal
+        } else {
+          productMap.set(pId, {
+            product_id: pId,
+            product_name: pName,
+            total_qty: item.qty,
+            total_revenue: item.subtotal
+          })
+        }
+      })
+    })
+
+    // Urutkan dari produk paling laris (kuantitas terbanyak)
+    return Array.from(productMap.values()).sort((a, b) => b.total_qty - a.total_qty)
+  }
+
+  async getRevenueByMethod(store_id: string, from: string, to: string): Promise<RevenueByMethod[]> {
+    const { data, error } = await supabase.from('transactions')
+      .select(`grand_total, payment_method:payment_methods(id, name, type)`)
+      .eq('store_id', store_id)
+      .eq('status', 'paid')
+      .gte('created_at', from)
+      .lte('created_at', to)
+
+    if (error) throw new Error(error.message)
+
+    const methodMap = new Map<string, RevenueByMethod>()
+    
+    data.forEach((tx: any) => {
+      const methodId = tx.payment_method?.id
+      if (methodId) {
+        const existing = methodMap.get(methodId)
+        if (existing) {
+          existing.total += tx.grand_total
+          existing.count += 1
+        } else {
+          methodMap.set(methodId, {
+            method: tx.payment_method.name,
+            type: tx.payment_method.type,
+            total: tx.grand_total,
+            count: 1
+          })
+        }
+      }
+    })
+    
+    return Array.from(methodMap.values())
+  }
 }
 ```
 
@@ -806,7 +1060,7 @@ export { db }
 ### Flow Login
 
 ```
-Super Admin  →  /login           →  email + password  →  role: 'super_admin'  →  /admin/dashboard
+Super Admin  →  /login           →  email + password  →  role: 'super_admin'  →  /dashboard
 Kasir        →  /kasir/login     →  PIN 4–6 digit     →  role: 'kasir'        →  /pos
 Dapur        →  /kasir/login     →  PIN 4–6 digit     →  role: 'dapur'        →  /dapur
 ```
@@ -848,11 +1102,15 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
   ],
   callbacks: {
     async jwt({ token, user }) {
-      if (user) token.role = (user as any).role
+      if (user) {
+        token.role = (user as any).role
+        token.sub = user.id // Pastikan ID tersimpan di token
+      }
       return token
     },
     async session({ session, token }) {
       if (session.user) session.user.role = token.role as string
+      if (session.user) session.user.id = token.sub as string
       return session
     }
   },
@@ -872,7 +1130,10 @@ import type { DefaultSession } from 'next-auth'
 
 declare module 'next-auth' {
   interface Session {
-    user: { role: string } & DefaultSession['user']
+    user: {
+      role: string;
+      id: string;
+     } & DefaultSession['user']
   }
 }
 declare module 'next-auth/jwt' {
@@ -889,21 +1150,32 @@ import { NextResponse } from 'next/server'
 export default auth((req) => {
   const { pathname } = req.nextUrl
   const role = req.auth?.user?.role
+  const isLoggedIn = !!req.auth
 
-  // Rute public — tidak butuh auth
+  // 1. Rute public — tidak butuh auth sama sekali (Struk & API NextAuth)
   if (pathname.startsWith('/struk/') || pathname.startsWith('/api/auth')) {
     return NextResponse.next()
   }
 
-  // Belum login
-  if (!req.auth) {
+  const isLoginPage = pathname === '/login' || pathname === '/kasir/login'
+
+  // 2. Kalau BELUM login, dan BUKAN sedang di halaman login -> Lempar ke halaman login
+  if (!isLoggedIn && !isLoginPage) {
     const loginUrl = pathname.startsWith('/kasir') || pathname.startsWith('/dapur')
       ? '/kasir/login'
       : '/login'
     return NextResponse.redirect(new URL(loginUrl, req.url))
   }
 
-  // Guard berdasarkan role
+  // 3. Kalau SUDAH login, tapi malah nyasar buka halaman login -> Lempar ke area kerja masing-masing
+  if (isLoggedIn && isLoginPage) {
+    if (role === 'super_admin') return NextResponse.redirect(new URL('/admin/dashboard', req.url))
+    if (role === 'kasir') return NextResponse.redirect(new URL('/pos', req.url))
+    if (role === 'dapur') return NextResponse.redirect(new URL('/dapur', req.url))
+    return NextResponse.redirect(new URL('/', req.url))
+  }
+
+  // 4. Guard berdasarkan role (Hak Akses)
   if (pathname.startsWith('/admin') && role !== 'super_admin') {
     return NextResponse.redirect(new URL('/pos', req.url))
   }
@@ -938,6 +1210,8 @@ export const err = (message: string, status = 400) =>
 
 // lib/api/auth-guard.ts
 import { auth } from '@/lib/auth/config'
+import { ok, err } from './response'
+
 export async function requireRole(...roles: string[]) {
   const session = await auth()
   if (!session?.user) return err('Unauthorized', 401)
@@ -981,6 +1255,7 @@ export async function requireRole(...roles: string[]) {
 
 ```typescript
 // app/api/transactions/route.ts
+// diambil dari source code saat ini yang sudah reliabel
 import { NextRequest } from 'next/server'
 import { auth } from '@/lib/auth/config'
 import { db } from '@/lib/db'
@@ -989,12 +1264,26 @@ import { ok, err } from '@/lib/api/response'
 export async function POST(req: NextRequest) {
   const session = await auth()
   if (!session?.user) return err('Unauthorized', 401)
-  if (!['kasir', 'super_admin'].includes(session.user.role)) return err('Forbidden', 403)
+  
+  // Hanya kasir dan super_admin yang boleh membuat transaksi
+  if (!['kasir', 'super_admin'].includes(session.user.role)) {
+    return err('Forbidden', 403)
+  }
+
+  const store_id = process.env.STORE_ID
+  if (!store_id) return err('STORE_ID tidak ditemukan', 500)
 
   try {
     const body = await req.json()
-    // Validasi dengan Zod di sini
-    const result = await db.createTransaction({ ...body, cashier_id: session.user.id })
+    
+    // Menyuntikkan store_id dari environment dan cashier_id dari session NextAuth
+    const payload = {
+      ...body,
+      store_id,
+      cashier_id: session.user.id
+    }
+
+    const result = await db.createTransaction(payload)
     return ok(result, 201)
   } catch (e) {
     return err(e instanceof Error ? e.message : 'Server error', 500)
@@ -1020,6 +1309,7 @@ export async function POST(req: NextRequest) {
 ### A) Loading Popup — `components/loading/LoadingProvider.tsx`
 
 ```typescript
+// diambil dari source code saat ini yang sudah reliabel
 'use client'
 import { createContext, useContext, useState, useCallback } from 'react'
 import { Loader2 } from 'lucide-react'
@@ -1068,6 +1358,7 @@ export function useLoadingOverlay() {
 ### B) `hooks/use-action.ts` — Wrapper Semua Aksi Tombol
 
 ```typescript
+// diambil dari source code saat ini yang sudah reliabel
 'use client'
 import { useCallback } from 'react'
 import { useLoadingOverlay } from '@/components/loading/LoadingProvider'
@@ -1131,6 +1422,8 @@ const handleCheckout = () => run(
     }
   }
 )
+
+// Tidak tahu apakah benar begitu cara penggunaan di kode saat ini. silakan telusuri percakapan sebelumnya untuk memastikannya.
 ```
 
 ---
@@ -1139,6 +1432,7 @@ const handleCheckout = () => run(
 
 ```typescript
 // components/loading/skeletons/ProductGridSkeleton.tsx
+// diambil dari source code saat ini yang sudah reliabel
 import { cn } from '@/lib/utils'
 
 function ProductCardSkeleton() {
@@ -1167,16 +1461,37 @@ export function ProductGridSkeleton({ count = 8 }: { count?: number }) {
 
 ```typescript
 // app/(kasir)/pos/page.tsx  ← Server Component
+// diambil dari source code saat ini yang sudah reliabel
 import { Suspense } from 'react'
+import { POSLayout } from '@/components/pos/POSLayout'
 import { ProductGrid } from '@/components/pos/ProductGrid'
 import { ProductGridSkeleton } from '@/components/loading/skeletons/ProductGridSkeleton'
-import { POSLayout } from '@/components/pos/POSLayout'
+import { SearchBar } from '@/components/pos/SearchBar'
+import { CategoryFilter } from '@/components/pos/CategoryFilter'
 
-export default function POSPage() {
+// Tambahkan Promise pada tipe
+export default async function POSPage(props: {
+  searchParams: Promise<{ category?: string; search?: string }>
+}) {
+  // Await searchParams untuk Next.js 15 compatibility
+  const searchParams = await props.searchParams
+
   return (
     <POSLayout>
-      <Suspense fallback={<ProductGridSkeleton />}>
-        <ProductGrid />  {/* fetch data di sini, di server */}
+      {/* TODO: Nanti CategoryFilter & SearchBar ditaruh di sini */}
+      <div className="sticky top-0 z-10 flex flex-col gap-3 bg-background p-4 border-b">
+        <SearchBar />
+        <CategoryFilter />
+      </div>
+      
+      <Suspense 
+        fallback={<ProductGridSkeleton count={10} />}
+        key={`${searchParams.category}-${searchParams.search}`}
+      >
+        <ProductGrid 
+          categoryId={searchParams.category} 
+          search={searchParams.search} 
+        />
       </Suspense>
     </POSLayout>
   )
@@ -1189,11 +1504,12 @@ export default function POSPage() {
 
 ```typescript
 // stores/cart.store.ts
+// diambil dari source code saat ini yang sudah reliabel
 import { create } from 'zustand'
 import type { ProductSnapshot, VariantSnapshot } from '@/lib/db/types'
 
-export interface CartItem {
-  key: string             // `${product_id}-${variant_key}` untuk uniqueness
+export interface CartItemType {
+  key: string             // `${product_id}-${variant_key}` untuk keunikan
   product_id: string
   product_snapshot: ProductSnapshot
   variant_snapshot?: VariantSnapshot[]
@@ -1203,9 +1519,9 @@ export interface CartItem {
 }
 
 interface CartStore {
-  items: CartItem[]
+  items: CartItemType[]
   discount_amount: number
-  addItem: (item: Omit<CartItem, 'qty'>) => void
+  addItem: (item: Omit<CartItemType, 'qty'>) => void
   updateQty: (key: string, qty: number) => void
   removeItem: (key: string) => void
   setDiscount: (amount: number) => void
@@ -1250,6 +1566,7 @@ export const useCartStore = create<CartStore>((set, get) => ({
 
 ```typescript
 // components/pos/POSLayout.tsx
+// diambil dari source code saat ini yang sudah reliabel
 'use client'
 import { useState } from 'react'
 import { ShoppingCart, LayoutGrid } from 'lucide-react'
@@ -1335,6 +1652,8 @@ export function POSLayout({ children }: { children: React.ReactNode }) {
 | `/admin/pengaturan` | admin | Tabs: Profil Toko \| Metode Bayar \| Akun Kasir |
 | `/struk/:id` | Public | Halaman struk digital (share via link) |
 
+> WARNGING: Karena penggunaan grouping, "admin" menjadi "(admin)" sehingga seluruh path URL admin langsung diakses tanpa prefix "admin/". Berlaku di seluruh blueprint ini.
+
 ---
 
 ## 12. Pengaturan Environment Variables
@@ -1343,17 +1662,25 @@ export function POSLayout({ children }: { children: React.ReactNode }) {
 # .env.local
 
 # Supabase — WAJIB
-NEXT_PUBLIC_SUPABASE_URL=https://xxxxxxxxxxxxx.supabase.co
-NEXT_PUBLIC_SUPABASE_ANON_KEY=eyJ...          # Untuk upload gambar (Supabase Storage, client-side)
-SUPABASE_SERVICE_ROLE_KEY=eyJ...               # DB queries (SERVER ONLY — jangan pakai NEXT_PUBLIC_)
+NEXT_PUBLIC_SUPABASE_URL=https://....supabase.co
+NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_y...
+SUPABASE_SECRET_KEY=sb_secret_h...
+SUPABASE_JWKS_URL=https://....supabase.co/auth/v1/.well-known/jwks.json
+
+NEXT_PUBLIC_SUPABASE_ANON_KEY=eyJ...
+# Untuk upload gambar (Supabase Storage, client-side)
+SUPABASE_SERVICE_ROLE_KEY=eyJ...
+# DB queries (SERVER ONLY — jangan pakai NEXT_PUBLIC_)
 SUPABASE_STORAGE_BUCKET=product-images         # Nama bucket gambar produk
 
 # NextAuth
-NEXTAUTH_SECRET=                               # openssl rand -base64 32
-NEXTAUTH_URL=https://namadomain.vercel.app     # URL produksi
+NEXTAUTH_SECRET=tQ...
+# openssl rand -base64 32
+NEXTAUTH_URL="http://localhost:3000"
 
 # App
-STORE_ID=                                      # UUID store dari tabel stores (single store)
+STORE_ID=bcfe6cae-2f54-4a35-a75c-0b911fc94e6d
+# UUID store dari tabel stores (single store)
 ```
 
 ---
@@ -1362,6 +1689,7 @@ STORE_ID=                                      # UUID store dari tabel stores (s
 
 ```json
 // vercel.json
+// diambil dari source code saat ini yang sudah reliabel
 {
   "functions": {
     "app/api/**": {
@@ -1380,48 +1708,48 @@ STORE_ID=                                      # UUID store dari tabel stores (s
 
 ### ✅ Fase 0 — Setup Proyek
 
-- [ ] `npx create-next-app@latest warung-pos --typescript --tailwind --app`
-- [ ] `npx shadcn@latest init` + install komponen yang dibutuhkan
-- [ ] Install: `next-auth@beta @supabase/supabase-js zustand bcryptjs recharts jspdf date-fns sonner zod react-hook-form lucide-react`
-- [ ] `tsconfig.json`: aktifkan `"strict": true`
-- [ ] Buat project di Supabase, jalankan seluruh SQL schema
-- [ ] Setup `.env.local` dengan semua variabel
-- [ ] Buat seluruh `lib/db/` layer: `types.ts`, `interface.ts`, `adapters/supabase.ts`, `index.ts`
-- [ ] Setup Supabase Storage bucket `product-images` (public read)
+- [✅] `npx create-next-app@latest hyuga --typescript --tailwind --app`
+- [✅] `npx shadcn@latest init` + install komponen yang dibutuhkan
+- [✅] Install: `next-auth@beta @supabase/supabase-js zustand bcryptjs recharts jspdf date-fns sonner zod react-hook-form lucide-react`
+- [✅] `tsconfig.json`: aktifkan `"strict": true`
+- [✅] Buat project di Supabase, jalankan seluruh SQL schema
+- [✅] Setup `.env.local` dengan semua variabel
+- [✅] Buat seluruh `lib/db/` layer: `types.ts`, `interface.ts`, `adapters/supabase.ts`, `index.ts`
+- [✅] Setup Supabase Storage bucket `product-images` (public read)
 
 ### ✅ Fase 1 — Auth & Routing
 
-- [ ] `lib/auth/config.ts` dengan dua provider (admin + PIN)
-- [ ] `types/next-auth.d.ts` — augmentasi session
-- [ ] `middleware.ts` — route guard berdasarkan role
-- [ ] Halaman `/login` — form email/password
-- [ ] Halaman `/kasir/login` — PIN pad mobile-first
-- [ ] `LoadingProvider` + `useAction` hook
-- [ ] Root layout dengan `ThemeProvider` + `LoadingProvider` + `Toaster`
+- [✅] `lib/auth/config.ts` dengan dua provider (admin + PIN)
+- [✅] `types/next-auth.d.ts` — augmentasi session
+- [✅] `middleware.ts` — route guard berdasarkan role
+- [✅] Halaman `/login` — form email/password
+- [✅] Halaman `/kasir/login` — PIN pad mobile-first
+- [✅] `LoadingProvider` + `useAction` hook
+- [✅] Root layout dengan `ThemeProvider` + `LoadingProvider` + `Toaster`
 
 ### ✅ Fase 2 — POS (Core)
 
-- [ ] API: `GET /api/products`, `GET /api/categories`, `GET /api/payment-methods`
-- [ ] `ProductGridSkeleton` + `ProductGrid` + `ProductCard`
-- [ ] `CategoryFilter` (tab scroll horizontal di mobile)
-- [ ] `SearchBar` (debounce 300ms)
-- [ ] `VariantPicker` modal — wajib sebelum add to cart jika has_variants
-- [ ] Zustand cart store + `CartPanel` + `CartItem`
-- [ ] `PaymentModal` — pilih metode, input nominal, hitung kembalian, tampil QR
-- [ ] API: `POST /api/transactions`
-- [ ] Redirect ke `/struk/:id` setelah transaksi berhasil
-- [ ] `POSLayout` — mobile tab + desktop split
+- [✅] API: `GET /api/products`, `GET /api/categories`, `GET /api/payment-methods`
+- [✅] `ProductGridSkeleton` + `ProductGrid` + `ProductCard`
+- [✅] `CategoryFilter` (tab scroll horizontal di mobile)
+- [✅] `SearchBar` (debounce 300ms)
+- [ ] `VariantPicker` modal — wajib sebelum add to cart jika has_variants (nanti)
+- [✅] Zustand cart store + `CartPanel` + `CartItem`
+- [✅] `PaymentModal` — pilih metode, input nominal, hitung kembalian, tampil QR (belum ada opsi selain tunai; baca [F2C7](#f2c7))
+- [✅] API: `POST /api/transactions`
+- [✅] Redirect ke `/struk/:id` setelah transaksi berhasil
+- [✅] `POSLayout` — mobile tab + desktop split
 
 ### ✅ Fase 3 — Admin (CRUD)
 
-- [ ] Admin layout — sidebar desktop + bottom nav mobile
-- [ ] API: `GET/POST /api/products`, `GET/PUT/DELETE /api/products/:id`
-- [ ] Halaman produk: tabel + search + filter kategori
-- [ ] Form produk: RHF + Zod validasi + upload gambar ke Supabase Storage
-- [ ] CRUD kategori (inline edit atau modal)
-- [ ] CRUD varian (drag-drop reorder opsional)
+- [✅] Admin layout — sidebar desktop + bottom nav mobile
+- [✅] API: `GET/POST /api/products`, `GET/PUT/DELETE /api/products/:id`
+- [ ] Halaman produk: tabel + search + filter kategori (baca [F3C3](#f3c3))
+- [✅] Form produk: RHF + Zod validasi + upload gambar ke Supabase Storage
+- [✅] CRUD kategori (inline edit atau modal) (baca [F3C5](#f3c5))
+- [ ] CRUD varian (drag-drop reorder opsional) (entah apa, tapi kalo berkaitan dengan varian maka nanti aja)
 - [ ] API + halaman riwayat transaksi: filter, pagination, detail, void
-- [ ] `ConfirmDialog` untuk aksi berbahaya (void, hapus)
+- [ ] `ConfirmDialog` untuk aksi berbahaya (void, hapus) (baca [F3C8](#f3c8))
 
 ### ✅ Fase 4 — Laporan & Ekspor
 
@@ -1435,10 +1763,10 @@ STORE_ID=                                      # UUID store dari tabel stores (s
 ### ✅ Fase 5 — Fitur Pendukung
 
 - [ ] KDS (`/dapur`): polling setiap 5 detik atau Supabase Realtime
-- [ ] Halaman struk digital `/struk/:id` — tampilan printer-friendly
-- [ ] `ReceiptView` komponen (share via link, download PDF)
-- [ ] Halaman pengaturan: upload logo toko, QR QRIS image, toggle metode bayar
-- [ ] Manajemen akun kasir: buat, edit PIN, nonaktifkan
+- [✅] Halaman struk digital `/struk/:id` — tampilan printer-friendly
+- [✅] `ReceiptView` komponen (share via link, download PDF) (baca [F5C3](#f5c3))
+- [ ] Halaman pengaturan: upload logo toko, QR QRIS image, toggle metode bayar (baca [F5C4](#f5c4))
+- [ ] Manajemen akun kasir: buat, edit PIN, nonaktifkan [F5C5](#f5c5)
 
 ### ✅ Fase 6 — Polish & Deploy
 
@@ -1447,7 +1775,7 @@ STORE_ID=                                      # UUID store dari tabel stores (s
 - [ ] Error boundary di layout utama
 - [ ] Uji di Chrome DevTools mobile (iPhone SE, Pixel 5)
 - [ ] Uji di device fisik Android/iOS
-- [ ] Push ke GitHub → connect Vercel → set semua env vars
+- [ ] Push ke GitHub → connect Vercel → set semua env vars (sudah, untuk testing progress saat ini)
 - [ ] Set Vercel region: `sin1`
 - [ ] Smoke test seluruh flow: login → POS → bayar → struk → laporan → logout
 
@@ -1459,3 +1787,43 @@ STORE_ID=                                      # UUID store dari tabel stores (s
 > 3. Semua harga dalam **integer Rupiah** (bukan float/decimal) — hindari floating point error
 > 4. RPC `create_transaction` di Supabase adalah satu-satunya cara buat transaksi — jangan bypass
 > 5. Untuk migrasi DB: `lib/db/interface.ts` + `lib/db/types.ts` adalah dokumen kontrak — jaga konsistensinya
+
+## Keterangan
+
+# F2C7
+> Untuk "tampil QR" sediakan placeholder "warung ini belum memiliki QRIS."
+> Juga, sediakan modul (agar bisa dipanggil di dashboard dan halaman "toko") berisi checklist button untuk on/off metode pembayaran.
+> Konsepnya: Seluruh metode pembayaran akan disediakan secara hardcoded (di database juga ada) alih-alih dibuatkan CRUD-nya, admin/owner hanya memilih ingin menampilkan opsi payment method apa saja di transaksi nanti, dengan default-nya "Tunai" & "QRIS" yang selalu tersedia, tapi hanya Tunai yang tidak bisa dimatikan, kecuali ada opsi lain YANG DATANYA VALID (maksudnya, ada opsi lain menyala dan opsi tersebut punya data di database)
+> Saat ini, ada 6 opsi:
+- Tunai
+- QRIS (wajib input gambar QR)
+- Bank (wajib input nomor rekening)
+- E-Wallet (wajib input nomor Dana/GoPay/OVO)
+- Voucher (tidak perlu input apa-apa; jika pelanggan pakai voucher, voucher-nya difoto dan otomatis menyimpan hari, tanggal & waktu, minta input nominal voucher (nullable), dan keterangan opsional)
+- Hybrid Payment (misal tunai + qris, dsb): hanya minta input gdrid dengan format begini:
+(contoh)
+| Method | Amount |
+|---|---|
+| Dana | 2000 |
+| Tunai | 13000 |
+(buat agar input integer otomatis ditampilkan dengan format Rupiah)
+> Saya juga harus buat bucket qris untuk toko dan bucket tmp untuk keperluan lainnya
+
+# F3C3
+Halaman produk di admin masih belum ada, baru path /pos/ yang memilikinya.
+
+# F3C5
+Yang dipilih adalah modal.
+
+# F3C8
+Saat ini baru sekadar alert() bawaan browser.
+
+# F5C3
+Belum ada tombol share via link.
+
+# F5C4
+> Halaman "Karyawan" ganti menjadi halaman "Toko".
+> Seluruh fungsionalitas ini akan ditaruh di halaman "Toko", termasuk manajemen karyawan.
+
+# F5C5
+Sudah dirumuskan di "F5C4".

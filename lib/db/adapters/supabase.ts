@@ -10,7 +10,7 @@ import type {
 import bcrypt from 'bcryptjs'
 
 // Service role client — SERVER ONLY
-const supabase = createClient(
+export const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
   process.env.SUPABASE_SERVICE_ROLE_KEY!
 )

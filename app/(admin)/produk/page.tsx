@@ -57,7 +57,7 @@ export default async function ProdukPage() {
                 </div>
 
                 {/* Aksi (Edit & Hapus) */}
-                <div className="mt-auto flex items-center justify-end gap-1 border-t pt-2">
+                <div className="mt-auto flex items-center justify-between gap-1 border-t pt-2">
                   <ProductFormModal product={product} />
                   <DeleteProductButton id={product.id} name={product.name} />
                 </div>

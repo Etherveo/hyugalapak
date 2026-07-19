@@ -8,7 +8,7 @@ const navItems = [
   { name: 'Dashboard', href: '/dashboard', icon: LayoutDashboard },
   { name: 'Produk', href: '/produk', icon: Package },
   { name: 'Kategori', href: '/kategori', icon: Tags },
-  { name: 'Transaksi', href: '/transaksi', icon: ReceiptText },
+  { name: 'Transaksi', href: '/riwayat', icon: ReceiptText },
   { name: 'Karyawan', href: '/karyawan', icon: Users },
 ]
 

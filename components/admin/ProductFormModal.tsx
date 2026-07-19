@@ -4,7 +4,24 @@ import { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import { Plus, X, Pencil } from 'lucide-react'
 import { useAction } from '@/hooks/use-action'
+import { useForm } from 'react-hook-form'
+import { zodResolver } from '@hookform/resolvers/zod'
+import * as z from 'zod'
 import type { Category, Product } from '@/lib/db/types'
+
+// 1. Skema Validasi Zod (Tipe Data Diperbaiki)
+const productSchema = z.object({
+  name: z.string().min(1, "Nama produk wajib diisi"),
+  categoryId: z.string().optional(),
+  // Terima string atau number, lalu validasi nilainya
+  basePrice: z.union([z.string(), z.number()]).refine((val) => Number(val) >= 0, {
+    message: "Harga tidak boleh minus",
+  }),
+  // image menerima FileList dari input type="file"
+  image: z.any().optional(),
+})
+
+type ProductFormValues = z.infer<typeof productSchema>
 
 interface ProductFormModalProps {
   product?: Product // Jika ada isinya, berarti mode EDIT
@@ -18,12 +35,22 @@ export function ProductFormModal({ product }: ProductFormModalProps) {
   const [isOpen, setIsOpen] = useState(false)
   const [categories, setCategories] = useState<Category[]>([])
 
-  // Inisialisasi state form dengan data produk jika dalam mode edit
-  const [name, setName] = useState(product?.name || '')
-  const [categoryId, setCategoryId] = useState(product?.category_id || '')
-  const [basePrice, setBasePrice] = useState(product?.base_price?.toString() || '')
-  const [imageUrl, setImageUrl] = useState(product?.image_url || '')
+  // 2. Setup React Hook Form
+  const {
+    register,
+    handleSubmit,
+    reset,
+    formState: { errors }
+  } = useForm<ProductFormValues>({
+    resolver: zodResolver(productSchema),
+    defaultValues: {
+      name: product?.name || '',
+      categoryId: product?.category_id || '',
+      basePrice: product?.base_price || 0,
+    }
+  })
 
+  // Ambil data kategori saat modal dibuka
   useEffect(() => {
     if (isOpen && categories.length === 0) {
       fetch('/api/categories')
@@ -34,44 +61,40 @@ export function ProductFormModal({ product }: ProductFormModalProps) {
     }
   }, [isOpen, categories.length])
 
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault()
-
-    const payload = {
-      name,
-      category_id: categoryId || undefined,
-      base_price: Number(basePrice),
-      image_url: imageUrl || undefined,
-      has_variants: product?.has_variants || false, // Pertahankan nilai varian saat edit
-    }
-
+  // 3. Fungsi Submit dengan FormData
+  const onSubmit = (data: ProductFormValues) => {
     run(
       async () => {
-        // Tentukan URL dan Method berdasarkan mode (Edit / Create)
+        const formData = new FormData()
+        formData.append('name', data.name)
+        if (data.categoryId) formData.append('categoryId', data.categoryId)
+        
+        // Konversi basePrice ke string untuk dikirim via FormData
+        formData.append('basePrice', data.basePrice.toString())
+
+        // Jika ada file gambar yang diunggah, masukkan ke FormData
+        if (data.image && data.image.length > 0) {
+          formData.append('image', data.image[0])
+        }
+
         const url = isEdit ? `/api/products/${product.id}` : '/api/products'
         const method = isEdit ? 'PUT' : 'POST'
 
         const res = await fetch(url, {
           method,
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload)
+          body: formData, // Jangan di-stringify, langsung kirim formData
         })
-        const data = await res.json()
-        if (!data.success) throw new Error(data.error || 'Gagal menyimpan produk')
-        return data.data
+        
+        const result = await res.json()
+        if (!result.success) throw new Error(result.error || 'Gagal menyimpan produk')
+        return result.data
       },
       {
         loadingMessage: isEdit ? 'Menyimpan perubahan...' : 'Menyimpan produk...',
         successMessage: isEdit ? 'Perubahan tersimpan!' : 'Produk berhasil ditambahkan!',
         onSuccess: () => {
           setIsOpen(false)
-          // Kosongkan form jika ini mode create
-          if (!isEdit) {
-            setName('')
-            setCategoryId('')
-            setBasePrice('')
-            setImageUrl('')
-          }
+          if (!isEdit) reset() // RHF mengosongkan form secara otomatis
           router.refresh()
         }
       }
@@ -81,18 +104,11 @@ export function ProductFormModal({ product }: ProductFormModalProps) {
   return (
     <>
       {isEdit ? (
-        <button
-          onClick={() => setIsOpen(true)}
-          title="Edit Produk"
-          className="p-2 text-muted-foreground hover:text-primary transition-colors rounded-md hover:bg-muted"
-        >
+        <button onClick={() => setIsOpen(true)} title="Edit Produk" className="p-2 text-muted-foreground hover:text-primary transition-colors rounded-md hover:bg-muted">
           <Pencil className="h-4 w-4" />
         </button>
       ) : (
-        <button
-          onClick={() => setIsOpen(true)}
-          className="flex items-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground hover:bg-primary/90 transition-all shadow-sm"
-        >
+        <button onClick={() => setIsOpen(true)} className="flex items-center justify-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground hover:bg-primary/90 transition-all shadow-sm">
           <Plus className="h-4 w-4" />
           Tambah Produk
         </button>
@@ -108,15 +124,17 @@ export function ProductFormModal({ product }: ProductFormModalProps) {
               </button>
             </div>
 
-            <form onSubmit={handleSubmit} className="p-6 space-y-5">
+            <form onSubmit={handleSubmit(onSubmit)} className="p-6 space-y-5">
+              
               <div className="space-y-2">
                 <label className="text-sm font-semibold">Nama Produk</label>
-                <input required type="text" value={name} onChange={(e) => setName(e.target.value)} className="w-full rounded-xl border bg-background px-4 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary" />
+                <input {...register('name')} type="text" className="w-full rounded-xl border bg-background px-4 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary" />
+                {errors.name && <p className="text-xs text-destructive">{errors.name.message as string}</p>}
               </div>
 
               <div className="space-y-2">
                 <label className="text-sm font-semibold">Kategori</label>
-                <select value={categoryId} onChange={(e) => setCategoryId(e.target.value)} className="w-full rounded-xl border bg-background px-4 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+                <select {...register('categoryId')} className="w-full rounded-xl border bg-background px-4 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
                   <option value="">-- Tanpa Kategori --</option>
                   {categories.map(cat => (
                     <option key={cat.id} value={cat.id}>{cat.name}</option>
@@ -126,12 +144,13 @@ export function ProductFormModal({ product }: ProductFormModalProps) {
 
               <div className="space-y-2">
                 <label className="text-sm font-semibold">Harga Dasar (Rp)</label>
-                <input required type="number" min="0" value={basePrice} onChange={(e) => setBasePrice(e.target.value)} className="w-full rounded-xl border bg-background px-4 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary" />
+                <input {...register('basePrice')} type="number" min="0" className="w-full rounded-xl border bg-background px-4 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary" />
+                {errors.basePrice && <p className="text-xs text-destructive">{errors.basePrice.message as string}</p>}
               </div>
 
               <div className="space-y-2">
-                <label className="text-sm font-semibold">URL Gambar (Opsional)</label>
-                <input type="url" value={imageUrl} onChange={(e) => setImageUrl(e.target.value)} className="w-full rounded-xl border bg-background px-4 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary" placeholder="https://..." />
+                <label className="text-sm font-semibold">Gambar Produk</label>
+                <input {...register('image')} type="file" accept="image/*" className="w-full rounded-xl border bg-background px-4 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary file:mr-4 file:rounded-full file:border-0 file:bg-primary/10 file:px-4 file:py-1 file:text-sm file:font-semibold file:text-primary hover:file:bg-primary/20" />
               </div>
 
               <div className="pt-2">
